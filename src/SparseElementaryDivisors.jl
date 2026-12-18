@@ -20,7 +20,7 @@ import Hecke
 
 export sparse_elementary_divisors, ReductionConfig, ReductionStats, CoefficientOverflowError, read_matrix_market, write_matrix_market, magma_elementary_divisors, timed_magma_elementary_divisors
 
-# Public without being exported (`public` exists from Julia 1.11 on; the package supports 1.10, where the word would be a syntax error, hence the expression built and evaluated here).
+# Public without being exported (`public` exists from Julia 1.11 on; the package supports 1.10, where the word would be a syntax error, hence the expression built and evaluated here)
 @static if VERSION >= v"1.11.0-DEV.469"
     eval(Expr(:public, :DEFAULT_VALUE_TYPES, :ReductionTrace, :RowsData))
 end

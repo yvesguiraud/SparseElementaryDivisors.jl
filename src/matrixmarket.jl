@@ -1,10 +1,14 @@
-# matrixmarket.jl — reading integer matrices in Matrix Market format (coordinate or array), and writing them (coordinate integer general).
+#######################
+# Matrix Market files #
+#######################
+
+# Reading of the integer matrices in Matrix Market format (coordinate or array), and writing in the format coordinate integer general
 
 """
     read_matrix_market(path::AbstractString) -> SparseMatrixCSC{Int,Int}
     read_matrix_market(io::IO) -> SparseMatrixCSC{Int,Int}
 
-Read a matrix in [Matrix Market](https://math.nist.gov/MatrixMarket/formats.html) format (Boisvert, Pozo and Remington 1996; references in the bibliography of the documentation). The accepted formats are the following:
+Returns the matrix read from `path` or `io` in [Matrix Market](https://math.nist.gov/MatrixMarket/formats.html) format (Boisvert, Pozo and Remington 1996; references in the bibliography of the documentation). The accepted formats are the following:
 - `coordinate`, the format suited to sparse matrices, or `array`;
 - of type `integer` or `pattern` (all entries equal to 1), or `real` if all the values are integers;
 - with the symmetry `general`, `symmetric` or `skew-symmetric`, the latter two for `coordinate` only.
@@ -95,7 +99,7 @@ read_matrix_market(path::AbstractString) = open(read_matrix_market, path)
         comment::Union{Nothing,AbstractString,Vector{<:AbstractString}} = nothing
         )
 
-Write the integer matrix `A` (a `SparseMatrixCSC{<:Integer}`, or any `AbstractMatrix{<:Integer}`, converted by `sparse`) in [Matrix Market](https://math.nist.gov/MatrixMarket/formats.html) format (Boisvert, Pozo and Remington 1996), `coordinate integer general`. The file contains the header line, the comment lines, the line `m n nnz`, then one line `i j v` per nonzero entry, sorted by row, then by column. The stored zeros are left out, so that `nnz` counts the entries written. The values are written in decimal, whatever their integer type (`BigInt` included), and the lines end with `\\n` on every system. The same matrix written with the same comment always gives the same bytes.
+Writes the integer matrix `A` (a `SparseMatrixCSC{<:Integer}`, or any `AbstractMatrix{<:Integer}`, converted by `sparse`) in [Matrix Market](https://math.nist.gov/MatrixMarket/formats.html) format (Boisvert, Pozo and Remington 1996), `coordinate integer general`. The file contains the header line, the comment lines, the line `m n nnz`, then one line `i j v` per nonzero entry, sorted by row, then by column. The stored zeros are left out, so that `nnz` counts the entries written. The values are written in decimal, whatever their integer type (`BigInt` included), and the lines end with `\\n` on every system. The same matrix written with the same comment always gives the same bytes.
 
 The keyword `comment` is `nothing`, a string (several lines if it contains `\\n`) or a vector of strings; each line is written after `% `. An existing file is overwritten, and the function returns `nothing`.
 
@@ -139,11 +143,11 @@ function write_matrix_market(path::AbstractString, A; comment = nothing)
     return nothing
 end
 
-# A Bool is written as 0 or 1, not as false or true.
+# Returns the value v as written, a Bool being written as 0 or 1, not as false or true
 _mm_value(v::Integer) = v
 _mm_value(v::Bool) = Int(v)
 
-# The lines of the comment: a string is split at its line breaks (a final one is dropped).
+# Returns the lines of the comment, a string being split at its line breaks (a final line break is dropped)
 function _comment_lines(comment)
     lines = String[]
     comment === nothing && return lines

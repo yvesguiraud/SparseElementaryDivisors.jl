@@ -1,4 +1,8 @@
-# errors.jl — the dedicated error of the solver.
+##########
+# Errors #
+##########
+
+# The dedicated error of the solver
 
 """
     CoefficientOverflowError(
@@ -7,7 +11,7 @@
         entry::Union{Nothing, Tuple{Int, Int, BigInt}}
         )
 
-The exception raised when the integer coefficients do not fit in `value_type`. It is raised by [`sparse_elementary_divisors`](@ref) when the last type of the sequence given by its keyword `value_type` does not suffice; with the default `value_type = :auto`, whose sequence ends with `BigInt`, it is never raised.
+The concrete type of the exceptions raised when the integer coefficients do not fit in `value_type`. It is raised by [`sparse_elementary_divisors`](@ref) when the last type of the sequence given by its keyword `value_type` does not suffice; with the default `value_type = :auto`, whose sequence ends with `BigInt`, it is never raised.
 
 Its fields are:
 - `value_type`: the type that overflowed;
@@ -20,7 +24,7 @@ struct CoefficientOverflowError <: Exception
     entry::Union{Nothing, Tuple{Int, Int, BigInt}}
 end
 
-# The message starts as that of v0.1.0 ("Arithmetic overflow detected with value_type=…"), which scripts may recognise.
+# The message starts as that of v0.1.0 ("Arithmetic overflow detected with value_type=…"), which scripts may recognise
 function Base.showerror(io::IO, e::CoefficientOverflowError)
     print(io, "CoefficientOverflowError: Arithmetic overflow detected with value_type=", e.value_type)
     if e.entry === nothing
