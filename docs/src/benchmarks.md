@@ -1,6 +1,6 @@
 # Benchmarks
 
-This page regroups benchmarks for several matrices, done on four machines.
+This page gathers benchmarks for several matrices, done on four machines.
 
 For the package, the time measured is that of the whole call to [`sparse_elementary_divisors`](@ref) on the matrix already read from its file: reduction, extraction of the core, and call of Hecke on the core.
 
@@ -39,7 +39,7 @@ The tested matrices are not distributed with the package for now. The core is th
 
 Server 1 is a shared machine: jobs of other users were running during the measurements; the runs of a same series differed by at most 11%.
 
-On Server 2, a computation on one thread takes about 25% longer on one of its two processors than on the other, and the system runs it on either without possibility to control which; the measured times on one single thread vary accordingly.
+On Server 2, a computation on one thread takes about 25% longer on one of its two processors than on the other, and the system runs it on either with no way of choosing which; the measured times on one single thread vary accordingly.
 
 Magma is available to us on Server 2 only, so the comparison with Magma is made there, on the same matrices.
 
@@ -47,7 +47,7 @@ The package can run on any machine where Julia runs: the other tables give its t
 
 ## Comparison with Hecke
 
-Done on Server 1. Hecke alone ran on the first three matrices only, due to the computation being too long for the other four. The package ran with one thread and with all 32 threads to measure the gain coming from parallelisation.
+Done on Server 1. Hecke alone ran on the first three matrices only, because the computation was too long on the other four. The package ran with one thread and with all 32 threads to measure the gain coming from parallelisation.
 
 | Matrix | Hecke alone | Package, 1 thread | Package, 32 threads |
 |---|---|---|---|

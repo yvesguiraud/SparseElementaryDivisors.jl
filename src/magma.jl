@@ -50,7 +50,7 @@ end
         kwargs...
         )
 
-Returns the elementary divisors of `A` computed by Magma (Bosma, Cannon and Playoust 1997; references in the bibliography of the documentation), with the time of the computation, to compare results and timings. The result is `(divisors::Vector{BigInt}, t_magma::Float64)`, where `t_magma` is the time measured by Magma itself for the single call to `ElementaryDivisors`, excluding the connection, the start-up of Magma and the transfer of the matrix (`NaN` if it could not be read). `A` can be of any type accepted by [`sparse_elementary_divisors`](@ref), including the name of a Matrix Market file.
+Returns the elementary divisors of `A` computed by Magma [BCP97], with the time of the computation, to compare results and timings. The result is `(divisors::Vector{BigInt}, t_magma::Float64)`, where `t_magma` is the time measured by Magma itself for the single call to `ElementaryDivisors`, excluding the connection, the start-up of Magma and the transfer of the matrix (`NaN` if it could not be read). `A` can be of any type accepted by [`sparse_elementary_divisors`](@ref), including the name of a Matrix Market file.
 
 Without `ssh_host`, `magma_command` is run locally; otherwise, the command is run through `ssh -o ConnectTimeout=… ssh_host magma_command`. The matrix is sent on the standard input. If the call to Magma fails, an error is thrown, with the command, the outputs and the status of the process.
 

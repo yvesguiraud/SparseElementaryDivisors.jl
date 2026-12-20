@@ -12,17 +12,10 @@ SparseElementaryDivisors
 Pages = ["reference_manual.md"]
 ```
 
-## Elementary divisors
+## The `sparse_elementary_divisors` function
 
 ```@docs
 sparse_elementary_divisors
-```
-
-## Settings and statistics
-
-```@docs
-ReductionConfig
-ReductionStats
 ```
 
 ## Integer types and overflow
@@ -30,6 +23,13 @@ ReductionStats
 ```@docs
 SparseElementaryDivisors.DEFAULT_VALUE_TYPES
 CoefficientOverflowError
+```
+
+## Settings and statistics
+
+```@docs
+ReductionConfig
+ReductionStats
 ```
 
 ## Matrix Market files

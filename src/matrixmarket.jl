@@ -8,7 +8,7 @@
     read_matrix_market(path::AbstractString) -> SparseMatrixCSC{Int,Int}
     read_matrix_market(io::IO) -> SparseMatrixCSC{Int,Int}
 
-Returns the matrix read from `path` or `io` in [Matrix Market](https://math.nist.gov/MatrixMarket/formats.html) format (Boisvert, Pozo and Remington 1996; references in the bibliography of the documentation). The accepted formats are the following:
+Returns the matrix read from `path` or `io` in [Matrix Market](https://math.nist.gov/MatrixMarket/formats.html) format [BPR96]. The accepted formats are the following:
 - `coordinate`, the format suited to sparse matrices, or `array`;
 - of type `integer` or `pattern` (all entries equal to 1), or `real` if all the values are integers;
 - with the symmetry `general`, `symmetric` or `skew-symmetric`, the latter two for `coordinate` only.
@@ -99,7 +99,7 @@ read_matrix_market(path::AbstractString) = open(read_matrix_market, path)
         comment::Union{Nothing,AbstractString,Vector{<:AbstractString}} = nothing
         )
 
-Writes the integer matrix `A` (a `SparseMatrixCSC{<:Integer}`, or any `AbstractMatrix{<:Integer}`, converted by `sparse`) in [Matrix Market](https://math.nist.gov/MatrixMarket/formats.html) format (Boisvert, Pozo and Remington 1996), `coordinate integer general`. The file contains the header line, the comment lines, the line `m n nnz`, then one line `i j v` per nonzero entry, sorted by row, then by column. The stored zeros are left out, so that `nnz` counts the entries written. The values are written in decimal, whatever their integer type (`BigInt` included), and the lines end with `\\n` on every system. The same matrix written with the same comment always gives the same bytes.
+Writes the integer matrix `A` (a `SparseMatrixCSC{<:Integer}`, or any `AbstractMatrix{<:Integer}`, converted by `sparse`) in [Matrix Market](https://math.nist.gov/MatrixMarket/formats.html) format, `coordinate integer general` [BPR96]. The file contains the header line, the comment lines, the line `m n nnz`, then one line `i j v` per nonzero entry, sorted by row, then by column. The stored zeros are left out, so that `nnz` counts the entries written. The values are written in decimal, whatever their integer type (`BigInt` included), and the lines end with `\\n` on every system. The same matrix written with the same comment always gives the same bytes.
 
 The keyword `comment` is `nothing`, a string (several lines if it contains `\\n`) or a vector of strings; each line is written after `% `. An existing file is overwritten, and the function returns `nothing`.
 

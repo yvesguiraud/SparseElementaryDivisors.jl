@@ -187,11 +187,11 @@ The keyword arguments are the following:
 Two developer tools are also accepted as keywords: `trace`, a `SparseElementaryDivisors.ReductionTrace`, which receives the trajectory fingerprint of the attempt retained, and `probe`, a function of no argument called after each Markowitz pivot.
 
 The method has three steps:
-1. a structured elimination (LaMacchia and Odlyzko 1991) pivots on the rows and columns of degree one whose entry is ±1;
-1. each following step pivots on an entry ±1 of small Markowitz score ``(r - 1)(c - 1)`` (Markowitz 1957), where ``r`` and ``c`` are the numbers of entries of its row and of its column, and the structured elimination runs again;
-1. each pivot ±1 gives an elementary divisor 1, and the core that remains, with no entry ±1 left, goes to `Hecke.elementary_divisors` (Fieker, Hart, Hofmann and Johansson 2017; FLINT).
+1. a structured elimination pivots on the rows and columns of degree one whose entry is ±1 [LO91];
+1. each following step pivots on an entry ±1 of small Markowitz score ``(r - 1)(c - 1)`` [Mar57], where ``r`` and ``c`` are the numbers of entries of its row and of its column, and the structured elimination runs again;
+1. each pivot ±1 gives an elementary divisor 1, and the core that remains, with no entry ±1 left, is passed to `Hecke.elementary_divisors` [FHHJ17, FLI25].
 
-On the Smith normal form of large sparse integer matrices, in particular from homology, see Dumas, Saunders and Villard (2001). The references are in the bibliography of the documentation.
+On the Smith normal form of large sparse integer matrices, in particular from homology, see [DSV01]. The references are in the bibliography of the documentation.
 """
 function sparse_elementary_divisors(
     rows::RowsData{<:Integer},

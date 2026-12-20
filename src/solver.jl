@@ -721,7 +721,7 @@ sparse_elementary_divisors(A; search_mode = :never)           # without building
 
 No setting changes the elementary divisors: the parameters of the pivot search change the order of the pivots (hence the time, the fill-in and the size of the coefficients), and the other settings only change how the work is done. The values are checked at construction, and an invalid value raises an `ArgumentError`.
 
-Pivot search (pivots ±1, Markowitz score ``(r - 1)(c - 1)`` after Markowitz (1957), where ``r`` and ``c`` are the degrees of the row and of the column, columns visited by increasing degree):
+Pivot search (pivots ``±1``, Markowitz score ``(r - 1)(c - 1)`` [Mar57], where ``r`` and ``c`` are the degrees of the row and of the column, columns visited by increasing degree):
 - `acceptable_score_threshold = 4`: the search stops at the first pivot whose score is at most this value (`≥ 0`);
 - `max_buckets_scanned = 1`: maximum number of non-empty degree buckets visited by a search (`≥ 1`).
 
@@ -1620,4 +1620,3 @@ function extract_core_dense(M::DualSparseMatrix)
     end
     return A
 end
-

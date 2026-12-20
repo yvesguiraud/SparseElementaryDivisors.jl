@@ -32,7 +32,7 @@ A = sparse([2 0 0; 0 3 0; 0 0 0])
 sparse_elementary_divisors(A)    # BigInt[1, 6]
 ```
 
-The result is the vector of the elementary divisors of `A`, in increasing order, each one dividing the next. In the example, this would be `[1, 6]`, so that the Smith normal form of `A` is the diagonal matrix with entries ``1``, ``6`` and ``0``. The length of the returned vector is the rank of the matrix.
+The result is the vector of the elementary divisors of `A`, in increasing order, each one dividing the next. In the example, this is `[1, 6]`, so that the Smith normal form of `A` is the diagonal matrix with entries ``1``, ``6`` and ``0``. The length of the returned vector is the rank of the matrix.
 
 Elementary divisors are used for example to compute the homology of chain complexes of free abelian groups of finite rank. Consider such a complex
 
@@ -46,13 +46,13 @@ whose differentials are given by their matrices in some bases. If ``c_n`` is the
 H_n(C_\bullet) = \ker d_{n-1} / \operatorname{im} d_n \;\cong\; \mathbb{Z}^{\,c_n - k_{n-1} - k_n} \oplus \bigoplus_{i=1}^{k_n} \mathbb{Z}/e_i\mathbb{Z}.
 ```
 
-Note that the elementary divisors equal to ``1`` give trivial summands in the torsion part of the homology, but they contribute to the free part.
+Note that the elementary divisors equal to ``1`` give trivial summands in the torsion part of the homology (but they are counted in the rank ``k_n``).
 
 ## Method
 
 The matrix is stored both by rows and by columns, and reduced in three steps:
 1. a structured elimination pivots on the rows and columns that have a single entry, when this entry is ``±1`` [LO91];
-1. each following step chooses an entry ``±1`` of small Markowitz score ``(r - 1)(c - 1)``, where ``r`` and ``c`` are the numbers of entries of the corresponding row and column, then eliminates the row and the column, and runs the structured elimination again [Mar57];
+1. each following step chooses an entry ``±1`` of small Markowitz score ``(r - 1)(c - 1)`` [Mar57], where ``r`` and ``c`` are the numbers of entries of the corresponding row and column, then eliminates the row and the column, and runs the structured elimination again;
 1. when no entry ``±1`` is left, the remaining matrix, called the *core*, is passed to `Hecke.elementary_divisors`, either as a sparse or a dense matrix.
 
 Each encountered pivot ``±1`` gives an elementary divisor ``1``. The method suits matrices with many entries ``±1`` and few entries per row and column, such as the differentials of chain complexes coming from algebraic topology or group homology, where the core is small. When few pivots ``±1`` are available, most of the work is done by Hecke on a large core, and the package then brings little over Hecke alone.
@@ -61,7 +61,7 @@ The references are listed in the [Bibliography](bibliography.md).
 
 ## Integer types
 
-During the elimination, the coefficients are machine integers, and operations on them use checked arithmetic to avoid silent overflows that would lead to wrong results. The keyword argument `value_type` can be used to specify the types of integers to be tried:
+During the elimination, the coefficients use machine integers (such as `Int32`s) or `BigInt`s. In the case of machine integers, the operations on them use checked arithmetic to avoid silent overflows that would lead to wrong results (this never happens with `BigInt`s). The keyword argument `value_type` can be used to specify the types of integers to be tried:
 
 ```julia
 sparse_elementary_divisors(A; value_type = Int64)             # Int64 only
@@ -77,7 +77,7 @@ A [`CoefficientOverflowError`](@ref) is raised when the last type does not suffi
 
 The pivot search and the application of the pivots run in parallel when Julia is started with several threads, using `julia -t auto` or `julia -t N` where `N` is a specified number of threads.
 
-The keyword `nworkers` of `sparse_elementary_divisors` sets the number of parallel tasks used, including the calling thread (`Threads.nthreads()`, by default); it can be lowered for example on small matrices, where the parallel steps do not bring much speed-up.  The pivots are guaranteed to be chosen in the same order whatever the number of workers.
+The keyword `nworkers` of `sparse_elementary_divisors` sets the number of parallel tasks used, including the calling thread (`Threads.nthreads()`, by default); it can be lowered for example on small matrices, where the parallel steps do not bring much speed-up. The pivots are guaranteed to be chosen in the same order whatever the number of workers.
 
 ## Settings
 
@@ -108,10 +108,10 @@ st.unit_pivots, st.core_size, st.core_format
 ```
 
 The [`ReductionStats`](@ref) passed is filled in place with the following information:
-- the integer type retained and the attempts that overflowed,
-- the numbers of unit pivots and of pivot searches,
-- the duration of each phase (structured elimination, pivot search, pivot application, core),
-- and the size and format of the core.
+- the integer type retained and the attempts that overflowed;
+- the numbers of unit pivots and of pivot searches;
+- the duration of each phase (structured elimination, pivot search, pivot application, core);
+- the size and format of the core.
 
 The keyword argument `verbose = true` displays the attempts that overflowed, the type retained and the size and format of the core.
 
