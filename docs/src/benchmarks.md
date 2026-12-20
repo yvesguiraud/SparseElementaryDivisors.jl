@@ -1,10 +1,22 @@
 # Benchmarks
 
-Times of the complete computation of the elementary divisors of the matrices below, on four machines. For the package, the time is that of the whole call to [`sparse_elementary_divisors`](@ref) on the matrix already read from its file: reduction, extraction of the core, and Hecke on the core. For Magma, it is the time that Magma measures for `ElementaryDivisors` alone, without the transfer of the matrix. For Hecke alone, it is the time of `Hecke.elementary_divisors` on the matrix already built as a `SMat`. Each time is the median of three runs, unless stated otherwise. The measurements were made in November 2026 with version 0.1.1 of the package, Julia 1.13.3, Hecke 0.41.1 and Magma V2.29-4, by the script `benchmark/benchmarks.jl` of the repository, where the raw results are kept (`benchmark/results`).
+This page gathers benchmarks for several matrices, done on four machines.
+
+For the package, the time measured is that of the whole call to [`sparse_elementary_divisors`](@ref) on the matrix already read from its file: reduction, extraction of the core, and call of Hecke on the core.
+
+For Magma, it is the time that Magma measures for `ElementaryDivisors` alone, without the transfer of the matrix.
+
+For Hecke alone, it is the time of `Hecke.elementary_divisors` on the matrix already built as a `SMat`.
+
+Each time is the median of three runs, unless stated otherwise. The measurements were made in November 2026 with version 0.1.1 of the package, Julia 1.13.3, Hecke 0.41.1 and Magma V2.29-4, by the script `benchmark/benchmarks.jl` of the repository, where the raw results are kept (`benchmark/results`).
 
 ## Matrices
 
-The matrices G₃₇ d₃ to d₆ are the differentials of the reduced lcm resolution of the dual braid monoid of the complex reflection group G₃₇ (a variant of Dehornoy–Lafont's resolution with fewer cells, see the [Bibliography](bibliography.md)), produced by the preliminary implementation of [GarsideHomology.jl](https://github.com/yvesguiraud/GarsideHomology.jl). The matrices ZT2w4m5 d₂ to d₄ were provided by Najib Idrissi (see the [acknowledgements](@ref acknowledgements)). They are not distributed with the package for now. The core is the matrix left after the elimination of the unit pivots, which Hecke then reduces.
+The matrices called G₃₇ d₃ to G₃₇ d₆ are the differentials of the reduced lcm resolution of the dual braid monoid ``B^*(G₃₇)`` of the complex reflection group of type ``G₃₇``; the reduced lcm resolution is a variant with fewer generating cells of Dehornoy–Lafont's resolution [DL03], produced by the preliminary implementation of [GarsideHomology.jl](https://github.com/yvesguiraud/GarsideHomology.jl).
+
+The matrices ZT2w4m5 d₂ to ZT2w4m5 d₄ were provided by Najib Idrissi (see the [acknowledgements](@ref acknowledgements)).
+
+The tested matrices are not distributed with the package for now. The core is the matrix left after the elimination of the unit pivots, passed to Hecke for the final step of the reduction.
 
 | Matrix | Size | Entries | Core | Elementary divisors |
 |---|---|---|---|---|
@@ -25,11 +37,17 @@ The matrices G₃₇ d₃ to d₆ are the differentials of the reduced lcm resol
 | Workstation 1 | Intel Core Ultra 9 285 | 24 | 128 GB | Windows |
 | Workstation 2 | Intel Core Ultra 9 285H | 16 | 64 GB | Windows |
 
-Server 1 is shared: jobs of other users were running during the measurements; the runs of a same series differed by at most 11%. On server 2, a computation on one thread takes about 25% longer on one of its two processors than on the other, and the system runs it on either; its times on one thread vary accordingly. Magma is available to us on server 2 only, so the comparison with Magma is made there, on the same matrices and the same machine. The package runs wherever Julia runs: the other tables give its times on server 1, with Hecke alone for comparison, and on two workstations.
+Server 1 is a shared machine: jobs of other users were running during the measurements; the runs of a same series differed by at most 11%.
+
+On Server 2, a computation on one thread takes about 25% longer on one of its two processors than on the other, and the system runs it on either with no way of choosing which; the measured times on one single thread vary accordingly.
+
+Magma is available to us on Server 2 only, so the comparison with Magma is made there, on the same matrices.
+
+The package can run on any machine where Julia runs: the other tables give its times on Server 1, with Hecke alone for comparison, and on two workstations.
 
 ## Comparison with Hecke
 
-On server 1: Hecke alone, run on the first three matrices only, and the package with one thread and with all 32 threads.
+Done on Server 1. Hecke alone ran on the first three matrices only, because the computation was too long on the other four. The package ran with one thread and with all 32 threads to measure the gain coming from parallelisation.
 
 | Matrix | Hecke alone | Package, 1 thread | Package, 32 threads |
 |---|---|---|---|
@@ -47,7 +65,9 @@ On server 1: Hecke alone, run on the first three matrices only, and the package 
 
 ## Comparison with Magma
 
-On server 2: Magma, which uses one thread by default, and the package with one thread and with all 16 threads. Magma can use several threads in some of its algorithms (`SetNthreads`, see the chapter [Parallelism](https://magma.maths.usyd.edu.au/magma/handbook/parallelism) of the Magma handbook); with 16 threads and a fixed seed, on ZT2w4m5 d₂ to d₄ and G₃₇ d₅, its times decrease by at most 6%.
+Done on Server 2. Magma uses one thread by default. The package ran with one thread (to compare with Magma on the same basis) and with all 16 threads.
+
+Note: Magma can use several threads in some of its algorithms (`SetNthreads`, see the chapter [Parallelism](https://magma.maths.usyd.edu.au/magma/handbook/parallelism) of the Magma handbook); with 16 threads and a fixed seed, on ZT2w4m5 d₂ to d₄ and G₃₇ d₅, the measured times decrease only slightly, by at most 6%.
 
 | Matrix | Magma | Package, 1 thread | Package, 16 threads |
 |---|---|---|---|
@@ -63,7 +83,9 @@ On server 2: Magma, which uses one thread by default, and the package with one t
 
 Both computations have two phases. For a sparse matrix, Magma's `ElementaryDivisors` first performs a sparse elimination with Markowitz pivoting, then passes the remaining matrix to its algorithm for dense matrices, usually a modular one (see the chapter [Sparse Matrices](https://magma.maths.usyd.edu.au/magma/handbook/sparse_matrices) and the section [Canonical Forms](https://magma.maths.usyd.edu.au/magma/handbook/text/280) of the Magma handbook). The package eliminates the unit pivots, then passes the remaining matrix to Hecke. In both cases, the matrix passed to the second phase is called the core below.
 
-Magma's `ElementaryDivisors` draws random numbers (the step of the random number generator, given by `GetSeed`, advances by millions during the call), from a seed that Magma chooses at random when it starts. Its core, and with it its time and its memory, change from one run to the next, as its verbose output shows (`SetVerbose("SparseMatrix", 1)`): on ZT2w4m5 d₄, the time of Magma ranges from 21 min 51 s to 56 min 17 s, and its peak memory, in the runs where it was measured, from 40 GiB to more than 59 GiB; two runs out of eight were stopped by the system for lack of memory. With a fixed seed (`magma -S 1`, see [Random Object Generation](https://magma.maths.usyd.edu.au/magma/handbook/text/18) in the Magma handbook), the computation is reproducible: on ZT2w4m5 d₄, 24 to 25 min and 26 GiB with this seed. The package draws no random numbers: its core is the same on every run, on every machine and for any number of threads. Its peak memory on ZT2w4m5 d₄ is 30 to 32 GiB on server 2.
+Magma's `ElementaryDivisors` draws random numbers (the step of the random number generator, given by `GetSeed`, advances by millions during the call), from a seed that Magma chooses at random when it starts. The resulting cores (and thus the performance) change from one run to the next, as its verbose output shows (`SetVerbose("SparseMatrix", 1)`): on ZT2w4m5 d₄, the time of Magma ranges from 21 min 51 s to 56 min 17 s, and its peak memory, in the runs where it was measured, from 40 GiB to more than 59 GiB; two runs out of eight were stopped by the system for lack of memory. With a fixed seed (`magma -S 1`, see [Random Object Generation](https://magma.maths.usyd.edu.au/magma/handbook/text/18) in the Magma handbook), the computation is reproducible: on ZT2w4m5 d₄, 24 to 25 min and 26 GiB with this seed.
+
+The package draws no random numbers: its core is the same on every run, on every machine and for any number of threads. Its peak memory on ZT2w4m5 d₄ is 30 to 32 GiB on Server 2.
 
 ### Size of the core
 
@@ -81,7 +103,9 @@ The core of Magma depends on the seed: the table gives it for `magma -S 1`, from
 
 ## Times on workstations
 
-On each workstation: the package with one thread and with all its threads, both series running in the same process, and the peak memory of that process.
+On each workstation, the package was tested with one thread and with all possible threads, both series running in the same process; the peak memory is that of each process, containing both series.
+
+The final step, calling Hecke on the core, takes less than a second in all cases except ZT2w4m5 d₄, whose core is dense (13 to 33 s depending on the machine).
 
 ### Workstation 1
 
@@ -106,5 +130,3 @@ On each workstation: the package with one thread and with all its threads, both 
 | ZT2w4m5 d₂ | 10.4 s | 3.4 s | 1.6 GiB |
 | ZT2w4m5 d₃ | 2 min 33 s | 33.0 s | 5.1 GiB |
 | ZT2w4m5 d₄ | 50 min 21 s [^2] | 8 min 57 s [^2] | 33.3 GiB |
-
-The final step, Hecke on the core, takes less than a second in all cases except ZT2w4m5 d₄, whose core is dense: 13 to 33 s depending on the machine.

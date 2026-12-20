@@ -1,6 +1,10 @@
-# magma.jl — comparison with Magma (optional: requires a Magma installation, local or through SSH).
+#########################
+# Comparison with Magma #
+#########################
 
-# Magma's "flat" sparse format: for each row, the number of non-zero entries followed by the (column, value) pairs.
+# Optional: requires an installation of Magma, local or through SSH
+
+# Returns the definition of the matrix in the flat sparse format of Magma: for each row, the number of nonzero entries followed by the (column, value) pairs
 function _magma_matrix_definition(rows::RowsData{V}, m::Int, n::Int) where V<:Integer
     Q = promote_type(Int, V)[]
     for row ∈ rows
@@ -46,11 +50,11 @@ end
         kwargs...
         )
 
-Compute the elementary divisors of `A` with Magma (Bosma, Cannon and Playoust 1997, references in the bibliography of the documentation), to compare results and timings. Return `(divisors::Vector{BigInt}, t_magma::Float64)`, where `t_magma` is the time measured by Magma itself for the single call to `ElementaryDivisors` (excluding the connection, the start-up of Magma and the transfer of the matrix; `NaN` if it could not be read). `A` can be of any type accepted by [`sparse_elementary_divisors`](@ref), including a Matrix Market file name.
+Returns the elementary divisors of `A` computed by Magma [BCP97], with the time of the computation, to compare results and timings. The result is `(divisors::Vector{BigInt}, t_magma::Float64)`, where `t_magma` is the time measured by Magma itself for the single call to `ElementaryDivisors`, excluding the connection, the start-up of Magma and the transfer of the matrix (`NaN` if it could not be read). `A` can be of any type accepted by [`sparse_elementary_divisors`](@ref), including the name of a Matrix Market file.
 
-Without `ssh_host`, `magma_command` is run locally; otherwise the command is run through `ssh -o ConnectTimeout=… ssh_host magma_command`. The matrix is sent on the standard input.
+Without `ssh_host`, `magma_command` is run locally; otherwise, the command is run through `ssh -o ConnectTimeout=… ssh_host magma_command`. The matrix is sent on the standard input. If the call to Magma fails, an error is thrown, with the command, the outputs and the status of the process.
 
-See [`magma_elementary_divisors`](@ref) for a version returning only the divisors.
+See [`magma_elementary_divisors`](@ref) for a version that returns only the divisors.
 """
 function timed_magma_elementary_divisors(
     rows::RowsData{<:Integer},
@@ -81,7 +85,7 @@ function timed_magma_elementary_divisors(
     proc = nothing
     process_error = nothing
     try
-        # `ignorestatus`: Magma may return a non-zero exit code even though the error was caught
+        # `ignorestatus`: Magma may return a nonzero exit code even though the error was caught
         proc = run(pipeline(ignorestatus(cmd); stdin = IOBuffer(script), stdout = out, stderr = err))
     catch e
         process_error = e
@@ -125,7 +129,7 @@ timed_magma_elementary_divisors(path::AbstractString; kwargs...) =
         kwargs...
         )
 
-Elementary divisors of `A` computed by Magma, as a `Vector{BigInt}` (same result type as [`sparse_elementary_divisors`](@ref)). With `verbose = true`, Magma's own computation time is printed. The other keyword arguments (`ssh_host`, `magma_command`, `connect_timeout`) and the accepted inputs are those of [`timed_magma_elementary_divisors`](@ref), which also returns the time.
+Returns the elementary divisors of `A` computed by Magma, as a `Vector{BigInt}`, the same result type as [`sparse_elementary_divisors`](@ref). With `verbose = true`, Magma's own computation time is printed. The other keyword arguments (`ssh_host`, `magma_command`, `connect_timeout`) and the accepted inputs are those of [`timed_magma_elementary_divisors`](@ref), which also returns the time.
 """
 function magma_elementary_divisors(args...; verbose::Bool = false, kwargs...)
     divs, t = timed_magma_elementary_divisors(args...; kwargs...)

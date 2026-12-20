@@ -1,24 +1,26 @@
-# solver.jl — core reduction: sparse elimination with unit (±1) pivots, Markowitz-style pivot choice, parallel pivot search and fill-in application, exact checked integer arithmetic.
+##################
+# Core reduction #
+##################
+
+# Sparse elimination with unit (±1) pivots, chosen in the manner of Markowitz, with a parallel search of the pivots and a parallel application of the fill-in, in exact integer arithmetic with checks of overflow
 
 """
     RowsData{V}
 
-A matrix given row by row: `rows[r]` is the vector of the `(column, value)` pairs of row `r`, columns strictly increasing, values of type `V <: Integer` (`Int`, or `BigInt` for entries beyond a machine word).
+The concrete type of the matrices given row by row: `rows[r]` is the vector of the `(column, value)` pairs of the row `r`, with the columns strictly increasing and values of type `V <: Integer` (`Int`, or `BigInt` for entries beyond a machine word).
 """
 const RowsData{V} = Vector{Vector{Tuple{Int, V}}}
 
-######################
-### Degree buckets ###
-######################
+# -------------- #
+# Degree buckets #
+# -------------- #
 
 mutable struct DegreeBuckets
-    buckets::Vector{Vector{Int}}   # buckets[d+1] = active indices of degree d, for d ∈ 0:max_deg
-                                   # buckets[max_deg+2] = overflow bucket, degree > max_deg
-    pos_in_bucket::Vector{Int}     # current position of each index in its current bucket
-    bucket_of::Vector{Int}         # (1-based) index of the current bucket of each entity
-    max_deg::Int
-    low::Int                       # cursor: the buckets of the degrees d with 2 ≤ d < low are
-                                   # empty; lowered by _bucket_insert!, raised by the pivot search
+    buckets::Vector{Vector{Int}}   # buckets[d + 1]: active indices of degree d, for d ∈ 0:max_deg; buckets[max_deg + 2]: overflow bucket, of the degrees > max_deg
+    pos_in_bucket::Vector{Int}     # pos_in_bucket[i]: position of the index i in its current bucket
+    bucket_of::Vector{Int}         # bucket_of[i]: index (from 1) of the current bucket of the index i
+    max_deg::Int                   # the largest degree with its own bucket
+    low::Int                       # cursor: the buckets of the degrees d with 2 ≤ d < low are empty; lowered by _bucket_insert!, raised by the pivot search
 end
 
 function DegreeBuckets(n::Int, initial_degrees::Vector{Int}, max_deg::Int)
@@ -39,7 +41,8 @@ end
 @inline degree_to_bucket_idx(db::DegreeBuckets, d::Int)::Int =
     d <= db.max_deg ? d + 1 : db.max_deg + 2
 
-# The only way, besides the constructor (where `low = 2` holds trivially), for an index to enter a bucket: keeps the invariant of `low`.
+# Inserts the index i in the bucket of the degree d, keeping the invariant of low
+# This is the only way for an index to enter a bucket, besides the constructor (where low = 2 holds trivially)
 function _bucket_insert!(db::DegreeBuckets, i::Int, d::Int)
     bidx = degree_to_bucket_idx(db, d)
     bucket = db.buckets[bidx]
@@ -67,7 +70,7 @@ end
 """
     update_degrees!(db::DegreeBuckets, i::Int, new_d::Int)
 
-Move entity `i` to the bucket of its new degree `new_d`, if that bucket is a different one. Amortised O(1) cost.
+Moves the entity `i` to the bucket of its new degree `new_d`, if this bucket is a different one, at an amortised cost ``O(1)``.
 """
 function update_degrees!(db::DegreeBuckets, i::Int, new_d::Int)
     new_bidx = degree_to_bucket_idx(db, new_d)
@@ -77,19 +80,19 @@ function update_degrees!(db::DegreeBuckets, i::Int, new_d::Int)
     return nothing
 end
 
-###########################################
-### Index of unit values (generic in T) ###
-###########################################
+# ------------------------ #
+# Index of the unit values #
+# ------------------------ #
 
 """
     is_unit(v::T) where T
 
-True if `v` equals 1 or -1 in type `T`.
+Tests whether `v` is ``1`` or ``-1`` in the type `T`.
 """
 @inline is_unit(v::T) where T = v == one(T) || v == -one(T)
 
 mutable struct UnitColumnIndex
-    unit_count::Vector{Int}     # number of ±1 entries, per column
+    unit_count::Vector{Int}     # unit_count[c]: number of entries ±1 of the column c
     buckets::DegreeBuckets      # subset of col_buckets restricted to unit_count[c] > 0
 end
 
@@ -101,7 +104,7 @@ end
     max_deg::Int
     ) where T
 
-Initial construction by a full scan (done once, when the matrix is created): all later updates are incremental (see remove_entry! and merge_col!).
+Returns the index of the unit values of the columns, built by a full scan, once, when the matrix is created; all the later updates are incremental (see `remove_entry!` and `merge_col!`).
 """
 function UnitColumnIndex(
     col_rows::Vector{Vector{Int}},
@@ -153,21 +156,21 @@ function unit_index_clear_column!(ui::UnitColumnIndex, c::Int)
     return nothing
 end
 
-########################################################################
-### Generic matrix structure DualSparseMatrix{T} and its constructor ###
-########################################################################
+# ------------------------------------ #
+# Matrix stored by rows and by columns #
+# ------------------------------------ #
 
 # Values (`row_vals`, `col_vals`) and value buffers are stored as `Vector{T}` / `Vector{Vector{T}}`; the merge output buffers `_merge_cols_buf` / `_merge_vals_buf` are one scratch buffer shared by row and column merges.
 
 struct DualSparseMatrix{T<:Integer}
-    row_cols::Vector{Vector{Int}}     # Sorted list of active columns per row (indices, Int)
-    row_vals::Vector{Vector{T}}       # Corresponding values per row (coefficients, T)
-    col_rows::Vector{Vector{Int}}     # Sorted list of active rows per column (indices, Int)
-    col_vals::Vector{Vector{T}}       # Corresponding values per column (coefficients, T)
+    row_cols::Vector{Vector{Int}}     # row_cols[r]: sorted active columns of the row r
+    row_vals::Vector{Vector{T}}       # row_vals[r]: values of the row r, in the same order
+    col_rows::Vector{Vector{Int}}     # col_rows[c]: sorted active rows of the column c
+    col_vals::Vector{Vector{T}}       # col_vals[c]: values of the column c, in the same order
     num_rows::Int
     num_cols::Int
 
-    # Pre-allocated work buffers (avoid pressure on the garbage collector).
+    # Preallocated work buffers, which avoid pressure on the garbage collector
     _sister_rows_buf::Vector{Int}      # sister rows (col_rows[p_c] \ {p_r}), sorted — indices
     _sister_vals_buf::Vector{T}        # corresponding values of col_vals[p_c] — coefficients
     _p_row_cols_buf::Vector{Int}       # columns of the pivot row (row_cols[p_r] \ {p_c}), sorted
@@ -182,10 +185,11 @@ struct DualSparseMatrix{T<:Integer}
     unit_index::UnitColumnIndex        # index of the columns with a ±1 entry
 end
 
-# Degrees above this bound share the overflow bucket.
+# Bound above which the degrees share the overflow bucket
 const _MAX_TRACKED_DEGREE = 10_000
 
-# Largest degree with its own bucket: a row has at most n entries and a column at most m, so that with max(m, n) no entity reaches the overflow bucket, as with the bound 10 000 when max(m, n) ≤ 10 000 (the buckets beyond max(m, n) were always empty): same trajectory, bit for bit. At least 1, so that the bucket of degree 1 (structured elimination) is never the overflow bucket.
+# Returns the largest degree with its own bucket, which is at least 1, so that the bucket of degree 1 (structured elimination) is never the overflow bucket
+# A row has at most n entries and a column at most m, so that with max(m, n) no entity reaches the overflow bucket, as with the bound 10 000 when max(m, n) ≤ 10 000 (the buckets beyond max(m, n) were always empty): the trajectory is the same, bit for bit
 _max_tracked_degree(m::Int, n::Int) = clamp(max(m, n), 1, _MAX_TRACKED_DEGREE)
 
 """
@@ -197,9 +201,9 @@ _max_tracked_degree(m::Int, n::Int) = clamp(max(m, n), 1, _MAX_TRACKED_DEGREE)
         value_type::Type{T} = Int32
         )
 
-Build the matrix in linear time from the vector of `(j, v)` pairs of each row, already sorted by increasing row and column number. `value_type` sets the storage type of the coefficients (`T = Int32` by default). `max_tracked_degree`: largest degree with its own bucket, `clamp(max(m, n), 1, 10_000)` by default.
+Returns the matrix built in linear time from the vector of the `(j, v)` pairs of each row, already sorted by increasing row and column numbers. The argument `value_type` sets the type of the coefficients (`T = Int32` by default), and `max_tracked_degree` is the largest degree with its own bucket, `clamp(max(m, n), 1, 10_000)` by default.
 
-Precondition, not checked here (the loop writes with `@inbounds` and the merges assume it): `length(rows_data) == m`, in each row columns in `1:n` and strictly increasing, and values that fit in `T`. The public entry point checks the first two once with `_check_rows` and chooses `T` accordingly; the conversions `_rows_data` produce such rows.
+The following preconditions are not checked here, since the loop writes with `@inbounds` and the merges assume them: `length(rows_data) == m`, the columns of each row are in `1:n` and strictly increasing, and the values fit in `T`. The public entry point checks the first two once with `_check_rows` and chooses `T` accordingly; the conversions `_rows_data` produce such rows.
 """
 function DualSparseMatrix(
     rows_data::RowsData{<:Integer},
@@ -245,11 +249,12 @@ function DualSparseMatrix(
     )
 end
 
-#######################################
-### Point removal of an entry (SGE) ###
-#######################################
+# ------------------- #
+# Removal of an entry #
+# ------------------- #
 
-# Used only by the structured elimination (below), which removes entries as they are: no arithmetic, hence no overflow risk here. Removes the entry (r, c) if present, on the column side (buckets and unit index updated) then on the row side.
+# Removes the entry (r, c) if present, on the side of the column (buckets and unit index updated), then on the side of the row
+# Used only by the structured elimination (below), which removes entries as they are, without arithmetic, hence without risk of overflow
 function remove_entry!(M::DualSparseMatrix{T}, r::Int, c::Int) where T
     c_rows = M.col_rows[c]
     c_vals = M.col_vals[c]
@@ -274,11 +279,11 @@ function remove_entry!(M::DualSparseMatrix{T}, r::Int, c::Int) where T
     return nothing
 end
 
-####################################
-### Structured elimination (SGE) ###
-####################################
+# ---------------------- #
+# Structured elimination #
+# ---------------------- #
 
-# (No fill-in is created here, hence no overflow risk.)
+# No fill-in is created here, hence there is no risk of overflow
 
 function eliminate_structured!(M::DualSparseMatrix{T})::Int where T
     n_ones = 0
@@ -338,13 +343,13 @@ function eliminate_structured!(M::DualSparseMatrix{T})::Int where T
     return n_ones
 end
 
-###########################################################
-### Checked arithmetic and batched sorted O(n+k) merges ###
-###########################################################
+# ------------------------------------ #
+# Checked arithmetic and sorted merges #
+# ------------------------------------ #
 
-# Written directly into the shared scratch buffer (no separate compute/commit phases).
+# The merges write directly into the shared scratch buffer, without separate phases of computation and of commit
 
-# _sub_mul / _neg_mul / _checked_negate: checked arithmetic helpers, for the signed integers of fixed width (those of Base, or wider ones such as Int256 of BitIntegers.jl, whose *_with_overflow methods Base.checked_* use), plain arithmetic for BigInt.
+# Return curr - factor·other, -factor·other and -v, with checked arithmetic for the signed integers of fixed width (those of Base, or wider ones such as Int256 of BitIntegers.jl, whose *_with_overflow methods Base.checked_* use), and plain arithmetic for BigInt
 @inline _sub_mul(curr::T, factor::T, other::T) where T<:Signed =
     Base.checked_sub(curr, Base.checked_mul(factor, other))
 @inline _sub_mul(curr::BigInt, factor::BigInt, other::BigInt) = curr - factor * other
@@ -359,7 +364,7 @@ end
 """
     _ensure_capacity!(buf, needed)
 
-Ensure `length(buf) >= needed`, with amortised doubling.
+Ensures that `length(buf) >= needed` holds, with amortised doubling.
 """
 @inline function _ensure_capacity!(buf::Vector{T}, needed::Int) where T
     if length(buf) < needed
@@ -394,9 +399,9 @@ end
         release::Bool
         ) where T
 
-Sorted merge in O(n_old + n_new), written into the shared scratch buffer (`M._merge_cols_buf` / `M._merge_vals_buf`), then copied into `row_cols[sr]` / `row_vals[sr]`. Checked arithmetic (`_sub_mul` / `_neg_mul`). `release`: the setting `release_empty_vectors` of [`ReductionConfig`](@ref) (a row that becomes empty gets fresh vectors, which frees its capacity).
+Merges the entries `new_cols` and `new_vals` into the row `sr`, by a sorted merge in ``O(n_{old} + n_{new})`` operations, written into the shared scratch buffer (`M._merge_cols_buf` and `M._merge_vals_buf`), then copied into `row_cols[sr]` and `row_vals[sr]`, with checked arithmetic (`_sub_mul` and `_neg_mul`). The flag `release` is the setting `release_empty_vectors` of [`ReductionConfig`](@ref): a row that becomes empty gets fresh vectors, which frees its capacity.
 
-⚠️ No guarantee of non-mutation on overflow: `M` must be abandoned entirely as soon as an `OverflowError` is raised here, never reused — this is what `reduce_to_core!` guarantees.
+There is no guarantee that `M` is unchanged after an overflow: `M` must be abandoned entirely as soon as an `OverflowError` is raised here, and never reused, which `reduce_to_core!` guarantees.
 """
 function merge_row!(
     M::DualSparseMatrix{T},
@@ -452,7 +457,7 @@ function merge_row!(
     end
 
     if k == 0 && release
-        # Row became empty: replace its vectors by fresh ones. `resize!(v, 0)` would keep the whole capacity (ZT2w4m5 d₄: ~15 GiB of capacity in 1.3 M empty vectors, 44 s of GC). Writing to a slot owned by this row: safe inside a parallel region.
+        # The row became empty: its vectors are replaced by fresh ones, since resize!(v, 0) would keep the whole capacity (ZT2w4m5 d₄: ~15 GiB of capacity in 1.3 M empty vectors, 44 s of GC); writing to a slot owned by this row is safe inside a parallel region
         old_cols = Int[]; old_vals = T[]
         M.row_cols[sr] = old_cols; M.row_vals[sr] = old_vals
     else
@@ -476,7 +481,7 @@ end
         release::Bool
         ) where T
 
-Column-side counterpart of `merge_row!`.
+The counterpart of `merge_row!` for the columns.
 """
 function merge_col!(
         M::DualSparseMatrix{T},
@@ -532,7 +537,7 @@ function merge_col!(
     end
 
     if k == 0 && release
-        # Column became empty: same replacement as for rows (see `merge_row!`).
+        # The column became empty: same replacement as for the rows (see merge_row!)
         old_rows = Int[]; old_vals = T[]
         M.col_rows[c_piv] = old_rows; M.col_vals[c_piv] = old_vals
     else
@@ -552,16 +557,20 @@ function merge_col!(
     return nothing
 end
 
-##########################################################
-### Configuration, optional instrumentation, workspace ###
-##########################################################
+# -------------------------------------------- #
+# Configuration, instrumentation and workspace #
+# -------------------------------------------- #
 
 """
     SparseElementaryDivisors.ReductionTrace()
 
-Trajectory fingerprint, a developer tool (public, not exported): passed to [`sparse_elementary_divisors`](@ref) with the keyword `trace`, it receives a running hash (FNV-1a on 64-bit words) of the Markowitz pivots `(row, column)` and of the calls of the structured elimination, in order. Two computations with the same fingerprint chose the same pivots in the same order; the test suite compares it with references computed by v0.1.0, for 1 to 4 workers and with the parallel paths forced. Reset at the start of each attempt of the widening: it describes the attempt retained.
+The concrete type of the trajectory fingerprints, a developer tool, public but not exported. Passed to [`sparse_elementary_divisors`](@ref) with the keyword `trace`, it receives a running hash (FNV-1a on 64-bit words) of the Markowitz pivots `(row, column)` and of the calls of the structured elimination, in order. Two computations with the same fingerprint chose the same pivots in the same order; the test suite compares it with references computed by v0.1.0, for 1 to 4 workers and with the parallel paths forced. It is reset at the start of each attempt of the widening, so that it describes the attempt retained.
 
-Fields: `h` (hash), `n_pivots` (Markowitz pivots), `n_sge` (calls of the structured elimination), `sum_ones` (unit pivots found by the structured elimination).
+Its fields are:
+- `h`: the hash;
+- `n_pivots`: the number of Markowitz pivots;
+- `n_sge`: the number of calls of the structured elimination;
+- `sum_ones`: the number of unit pivots found by the structured elimination.
 """
 mutable struct ReductionTrace
     h::UInt64
@@ -571,7 +580,7 @@ mutable struct ReductionTrace
 end
 ReductionTrace() = ReductionTrace(0xcbf29ce484222325, 0, 0, 0)
 
-# Back to the initial state (at the start of each attempt of the widening).
+# Resets the trace to its initial state, at the start of each attempt of the widening
 function _reset!(tr::ReductionTrace)
     tr.h = 0xcbf29ce484222325
     tr.n_pivots = 0
@@ -602,7 +611,7 @@ Base.show(io::IO, tr::ReductionTrace) =
 """
     ReductionStats()
 
-Statistics of a computation, filled in place by [`sparse_elementary_divisors`](@ref) through its keyword `stats`:
+The concrete type of the statistics of a computation, filled in place by [`sparse_elementary_divisors`](@ref) through its keyword `stats`, as in the following example:
 
 ```julia
 st = ReductionStats()
@@ -610,26 +619,26 @@ d = sparse_elementary_divisors(A; stats = st)
 st.value_type        # the integer type retained by the widening
 ```
 
-All the fields are reset at the start of each call. The counters, times and core describe the attempt retained (the one that did not overflow); with `value_type = :auto` or a sequence of types, the attempts that overflowed before it are listed in `failed_attempts`. One object per computation: two computations running at the same time must not share it.
+All the fields are reset at the start of each call. The counters, the times and the core describe the attempt retained, the one that did not overflow; with `value_type = :auto` or a sequence of types, the attempts that overflowed before it are listed in `failed_attempts`. Use one object per computation: two computations running at the same time must not share it.
 
 Widening:
 - `value_type`: the type retained, `nothing` before the end of a computation (and after an error);
 - `failed_attempts`: the attempts that overflowed, as `(value_type, unit_pivots, seconds)`, in order; the last one included when the last type does not suffice (the error is then raised).
 
 Elimination (attempt retained):
-- `unit_pivots`: ±1 pivots of the structured elimination and of the Markowitz loop, that is the elementary divisors equal to 1 found before the core;
-- `markowitz_pivots`: those of the Markowitz loop;
-- `parallel_searches`, `sequential_searches`: bucket scans of the pivot search, parallel or sequential;
-- `parallel_applications`, `sequential_applications`: pivot applications (merges), parallel or sequential.
+- `unit_pivots`: the pivots ±1 of the structured elimination and of the Markowitz loop, that is, the elementary divisors equal to 1 found before the core;
+- `markowitz_pivots`: the pivots of the Markowitz loop;
+- `parallel_searches`, `sequential_searches`: the bucket scans of the pivot search, parallel or sequential;
+- `parallel_applications`, `sequential_applications`: the applications of the pivots (merges), parallel or sequential.
 
 Times, in seconds:
-- `sge_seconds`, `search_seconds`, `apply_seconds`: structured elimination, pivot search, pivot application;
-- `core_seconds`: extraction of the core and its elementary divisors by Hecke.
+- `sge_seconds`, `search_seconds`, `apply_seconds`: the structured elimination, the pivot search and the application of the pivots;
+- `core_seconds`: the extraction of the core and the computation of its elementary divisors by Hecke.
 
 Core and context:
-- `core_size`: `(rows, cols, nnz)` of the core left by the elimination;
+- `core_size`: the `(rows, cols, nnz)` of the core left by the elimination;
 - `core_format`: `:none` (empty core), `:sparse` or `:dense` (see `core_format` in [`ReductionConfig`](@ref));
-- `nworkers`: number of workers used.
+- `nworkers`: the number of workers used.
 """
 mutable struct ReductionStats
     value_type::Union{Nothing, Type}
@@ -651,7 +660,7 @@ end
 ReductionStats() =
     ReductionStats(nothing, NamedTuple{(:value_type, :unit_pivots, :seconds), Tuple{Type, Int, Float64}}[], 0, 0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, (rows = 0, cols = 0, nnz = 0), :none, 0)
 
-# The counters, times, core and workers back to zero (at the start of each attempt).
+# Resets the counters, the times, the core and the workers, at the start of each attempt
 function _reset_counters!(s::ReductionStats)
     s.unit_pivots = s.markowitz_pivots = 0
     s.parallel_searches = s.sequential_searches = 0
@@ -663,7 +672,7 @@ function _reset_counters!(s::ReductionStats)
     return s
 end
 
-# Everything back to the state of ReductionStats() (at the start of each call).
+# Resets everything to the state of ReductionStats(), at the start of each call
 function _reset!(s::ReductionStats)
     s.value_type = nothing
     empty!(s.failed_attempts)
@@ -701,7 +710,7 @@ end
 """
     ReductionConfig(; kwargs...)
 
-Settings of one attempt of the reduction, each with its default; an immutable value, which can be kept and reused (for instance for all the differentials of a complex). Pass it to [`sparse_elementary_divisors`](@ref) with the keyword `config`; each field can also be given there directly as a keyword, which then takes precedence over `config`:
+The concrete type of the settings of one attempt of the reduction, each with its default value. A configuration is an immutable value, which can be kept and reused, for instance for all the differentials of a complex. It is passed to [`sparse_elementary_divisors`](@ref) with the keyword `config`; each field can also be given there directly as a keyword, which then takes precedence over `config`:
 
 ```julia
 cfg = ReductionConfig(nworkers = 4, core_format = :sparse)
@@ -710,9 +719,9 @@ sparse_elementary_divisors(A; config = cfg, nworkers = 1)     # nworkers = 1 win
 sparse_elementary_divisors(A; search_mode = :never)           # without building a config
 ```
 
-No setting changes the elementary divisors; the pivot search parameters change the order of the pivots (hence the time, the fill-in and the size of the coefficients), the others only how the work is done. The values are checked at construction (`ArgumentError`).
+No setting changes the elementary divisors: the parameters of the pivot search change the order of the pivots (hence the time, the fill-in and the size of the coefficients), and the other settings only change how the work is done. The values are checked at construction, and an invalid value raises an `ArgumentError`.
 
-Pivot search (±1 pivots, Markowitz score `(row degree - 1)(column degree - 1)` after Markowitz (1957), columns visited by increasing degree):
+Pivot search (pivots ``±1``, Markowitz score ``(r - 1)(c - 1)`` [Mar57], where ``r`` and ``c`` are the degrees of the row and of the column, columns visited by increasing degree):
 - `acceptable_score_threshold = 4`: the search stops at the first pivot whose score is at most this value (`≥ 0`);
 - `max_buckets_scanned = 1`: maximum number of non-empty degree buckets visited by a search (`≥ 1`).
 
@@ -753,7 +762,7 @@ struct ReductionConfig
     dense_max_bytes::Int
     release_empty_vectors::Bool
 
-    # The only constructor: every other one ends here, so that every configuration is checked.
+    # The only constructor: every other one ends here, so that every configuration is checked
     function ReductionConfig(acceptable_score_threshold, max_buckets_scanned, nworkers, apply_min_work, apply_chunk_max, search_mode, search_parallel_min_work, search_ns_per_entry, parallel_fixed_cost_ns, apply_parallel_penalty, apply_ema_alpha, search_chunk_min, search_chunk_max, core_format, dense_min_density, dense_max_bytes, release_empty_vectors)
         c = new(acceptable_score_threshold, max_buckets_scanned, nworkers, apply_min_work, apply_chunk_max, search_mode, search_parallel_min_work, search_ns_per_entry, parallel_fixed_cost_ns, apply_parallel_penalty, apply_ema_alpha, search_chunk_min, search_chunk_max, core_format, dense_min_density, dense_max_bytes, release_empty_vectors)
         _check_config(c)
@@ -788,7 +797,7 @@ function _check_config(c::ReductionConfig)
     return nothing
 end
 
-# Only the fields that differ from the default, in the form of the keyword constructor.
+# Writes only the fields that differ from the default, in the form of the keyword constructor
 function Base.show(io::IO, c::ReductionConfig)
     d = ReductionConfig()
     changed = [f for f in fieldnames(ReductionConfig) if getfield(c, f) != getfield(d, f)]
@@ -797,10 +806,10 @@ function Base.show(io::IO, c::ReductionConfig)
     print(io, ")")
 end
 
-# Number of workers of a configuration, `nothing` resolved at the time of the call.
+# Returns the number of workers of the configuration c, nothing being resolved at the time of the call
 _nworkers(c::ReductionConfig) = c.nworkers === nothing ? Threads.nthreads() : c.nworkers
 
-# `config` with the keywords of `settings` (fields of ReductionConfig) replacing its fields.
+# Returns config with its fields replaced by the keywords of settings (fields of ReductionConfig)
 function _with_settings(config::ReductionConfig, settings)
     isempty(settings) && return config
     names = fieldnames(ReductionConfig)
@@ -813,7 +822,7 @@ function _with_settings(config::ReductionConfig, settings)
     return ReductionConfig(vals...)
 end
 
-"Per-chunk results of a parallel search."
+"The concrete type of the results of a parallel search, chunk by chunk."
 mutable struct SearchWorkspace
     cap::Int
     status::Vector{Int8}      # 0 = chunk not processed, 1 = processed
@@ -824,6 +833,7 @@ mutable struct SearchWorkspace
 end
 SearchWorkspace(cap::Int = 16) = SearchWorkspace(cap, zeros(Int8, cap), fill(false, cap), fill(typemax(Int), cap), zeros(Int, cap), zeros(Int, cap))
 
+# Ensures that the capacity of sws is at least n
 function _sws_ensure!(sws::SearchWorkspace, n::Int)
     n <= sws.cap && return nothing
     newcap = max(n, 2 * sws.cap)
@@ -834,7 +844,7 @@ function _sws_ensure!(sws::SearchWorkspace, n::Int)
 end
 
 """
-Workspace of a reduction: per-worker merge buffers, unit-count buffer, search results, EMA, and the times accumulated for `ReductionStats` (integer nanoseconds, converted to seconds at the end of `reduce_to_core!`).
+The concrete type of the workspaces of a reduction: the merge buffers of the workers, the buffer of the counts of units, the results of the searches, the moving average of the application time, and the times accumulated for `ReductionStats` (integer nanoseconds, converted to seconds at the end of `reduce_to_core!`).
 """
 mutable struct ReductionWorkspace{T}
     nw::Int
@@ -862,16 +872,16 @@ end
     return nothing
 end
 
-######################################################
-### Self-scheduling parallel loop (atomic counter) ###
-######################################################
+# ----------------------------- #
+# Self-scheduling parallel loop #
+# ----------------------------- #
 
 """
     _parallel_dynamic!(body::F, n::Int, nw::Int, chunk::Int) where F
 
-Run `body(t, w)` for t ∈ 1:n on `nw` workers (w ∈ 1:nw; the calling thread is worker 1), dynamic distribution by chunks of `chunk` elements (atomic counter). `w` is assigned here (stable for the task): safe to index private buffers even if tasks migrate.
+Runs `body(t, w)` for `t ∈ 1:n` on `nw` workers, where `w ∈ 1:nw` and the calling thread is the worker 1, with a dynamic distribution by chunks of `chunk` elements (atomic counter). The index `w` is assigned here, and is stable for the task, so that it can index private buffers even if the tasks migrate.
 
-Exception robustness: each worker catches the exception, stores it (only the first) and raises a stop flag checked by the others between two chunks; all tasks are awaited, then the original exception is rethrown by the caller (never a `TaskFailedException`).
+If a worker throws an exception, it stores it (only the first one) and raises a stop flag, checked by the other workers between two chunks; all the tasks are awaited, then the original exception is rethrown by the caller (never a `TaskFailedException`).
 """
 function _parallel_dynamic!(body::F, n::Int, nw::Int, chunk::Int) where F
     counter = Threads.Atomic{Int}(0)
@@ -910,9 +920,9 @@ function _parallel_dynamic!(body::F, n::Int, nw::Int, chunk::Int) where F
     return nothing
 end
 
-#####################################################################
-### Per-worker merges (explicit output buffers, no bucket update) ###
-#####################################################################
+# ---------------- #
+# Merges by worker #
+# ---------------- #
 
 function _merge_row_buffered!(M::DualSparseMatrix{T}, sr::Int, skip_col::Int, new_cols::Vector{Int}, new_vals::Vector{T}, factor::T, out_cols::Vector{Int}, out_vals::Vector{T}, release::Bool) where T
     old_cols = M.row_cols[sr]
@@ -953,7 +963,7 @@ function _merge_row_buffered!(M::DualSparseMatrix{T}, sr::Int, skip_col::Int, ne
         j += 1
     end
     if k == 0 && release
-        # Row became empty: replace its vectors by fresh ones. `resize!(v, 0)` would keep the whole capacity (ZT2w4m5 d₄: ~15 GiB of capacity in 1.3 M empty vectors, 44 s of GC). Writing to a slot owned by this row: safe inside a parallel region.
+        # The row became empty: its vectors are replaced by fresh ones, since resize!(v, 0) would keep the whole capacity (ZT2w4m5 d₄: ~15 GiB of capacity in 1.3 M empty vectors, 44 s of GC); writing to a slot owned by this row is safe inside a parallel region
         old_cols = Int[]; old_vals = T[]
         M.row_cols[sr] = old_cols; M.row_vals[sr] = old_vals
     else
@@ -963,7 +973,7 @@ function _merge_row_buffered!(M::DualSparseMatrix{T}, sr::Int, skip_col::Int, ne
     return nothing
 end
 
-# Returns the number of ±1 entries of the column after the merge.
+# Returns the number of entries ±1 of the column after the merge
 function _merge_col_buffered!(M::DualSparseMatrix{T}, c_piv::Int, skip_row::Int, new_rows::Vector{Int}, factors::Vector{T}, v_p::T, out_rows::Vector{Int}, out_vals::Vector{T}, release::Bool)::Int where T
     old_rows = M.col_rows[c_piv]
     old_vals = M.col_vals[c_piv]
@@ -1003,7 +1013,7 @@ function _merge_col_buffered!(M::DualSparseMatrix{T}, c_piv::Int, skip_row::Int,
         j += 1
     end
     if k == 0 && release
-        # Column became empty: same replacement as for rows (see `merge_row!`).
+        # The column became empty: same replacement as for the rows (see merge_row!)
         old_rows = Int[]; old_vals = T[]
         M.col_rows[c_piv] = old_rows; M.col_vals[c_piv] = old_vals
     else
@@ -1017,15 +1027,11 @@ function _merge_col_buffered!(M::DualSparseMatrix{T}, c_piv::Int, skip_row::Int,
     return new_unit_count
 end
 
-########################################################################
-### Markowitz pivoting: search (sequential / parallel) + application ###
-########################################################################
+# -------------------- #
+# Search of the pivots #
+# -------------------- #
 
-# --------------------------- #
-# Parallel search of a bucket #
-# --------------------------- #
-
-# Sequential scan of chunk `ch` (positions k_lo:k_hi of the bucket).
+# Scans sequentially the chunk ch of the bucket (positions k_lo:k_hi)
 function _scan_chunk!(M::DualSparseMatrix{T}, bucket::Vector{Int}, target_deg::Int, thr::Int, ch::Int, chunk::Int, sws::SearchWorkspace) where T
     nb::Int = length(bucket)
     k_lo::Int = (ch - 1) * chunk + 1
@@ -1069,7 +1075,7 @@ function _scan_chunk!(M::DualSparseMatrix{T}, bucket::Vector{Int}, target_deg::I
     return nothing
 end
 
-# Parallel region: returns the number of chunks (results in `sws`).
+# Scans the bucket in parallel and returns the number of chunks, the results being in sws
 function _par_scan_bucket!(M::DualSparseMatrix{T}, bucket::Vector{Int}, target_deg::Int, thr::Int, nw::Int, sws::SearchWorkspace, chunk_min::Int, chunk_max::Int)::Int where T
     nb::Int = length(bucket)
     chunk::Int = clamp(nb ÷ (8 * nw), chunk_min, chunk_max)
@@ -1091,6 +1097,7 @@ function _par_scan_bucket!(M::DualSparseMatrix{T}, bucket::Vector{Int}, target_d
     return nch
 end
 
+# Tests whether the scan of a bucket of entries entries is parallel, by the rule of search_mode (see ReductionConfig)
 @inline function _use_parallel_search(cfg::ReductionConfig, wsp::ReductionWorkspace, nw::Int, entries::Int)::Bool
     nw <= 1 && return false
     mode = cfg.search_mode
@@ -1102,8 +1109,8 @@ end
     return gain > cfg.parallel_fixed_cost_ns + cfg.apply_parallel_penalty * wsp.apply_ema
 end
 
-# Full search (main buckets, then overflow bucket). Returns (p_r, p_c, best_score).
-# Only the scan of a single bucket may be parallel.
+# Returns the pivot (p_r, p_c) and its score best_score, found by the full search (main buckets, then overflow bucket)
+# Only the scan of a single bucket may be parallel
 function _search_pivot!(M::DualSparseMatrix{T}, wsp::ReductionWorkspace{T}, cfg::ReductionConfig, nw::Int, stats::Union{Nothing, ReductionStats}) where T
     acceptable_score_threshold::Int = cfg.acceptable_score_threshold
     max_buckets_scanned::Int = cfg.max_buckets_scanned
@@ -1180,7 +1187,7 @@ function _search_pivot!(M::DualSparseMatrix{T}, wsp::ReductionWorkspace{T}, cfg:
         n_buckets_scanned >= max_buckets_scanned && break
     end
 
-    # Overflow bucket ("degree > max_deg"): sequential.
+    # Overflow bucket (degree > max_deg), scanned sequentially
     if p_r == -1
         overflow_bidx::Int = degree_to_bucket_idx(unit_buckets, max_deg + 1)
         found_good_pivot_sec::Bool = false
@@ -1213,11 +1220,11 @@ function _search_pivot!(M::DualSparseMatrix{T}, wsp::ReductionWorkspace{T}, cfg:
     return p_r, p_c, best_score
 end
 
-# ------------------- #
-# Fill-in application #
-# ------------------- #
+# ------------------------- #
+# Application of the pivots #
+# ------------------------- #
 
-# Sequential path: merges with a shared buffer, buckets updated on the fly.
+# Applies the pivot sequentially, with merges in a shared buffer and the buckets updated on the fly
 function _apply_pivot_sequential!(M::DualSparseMatrix{T}, p_r::Int, p_c::Int, n_sis::Int, n_pc::Int, release::Bool) where T
     @inbounds for i ∈ 1:n_sis
         sr = M._sister_rows_buf[i]
@@ -1251,7 +1258,7 @@ end
     return nothing
 end
 
-# Parallel path: one region (rows AND columns), then a sequential pass over the buckets in the same order as the sequential path (the only place where buckets are modified).
+# Applies the pivot in parallel: one parallel region for the rows and the columns, then a sequential pass over the buckets in the same order as the sequential path (the only place where the buckets are modified)
 function _apply_pivot_parallel!(M::DualSparseMatrix{T}, wsp::ReductionWorkspace{T}, p_r::Int, p_c::Int, n_sis::Int, n_pc::Int, nw::Int, chunk_max::Int, release::Bool) where T
     n_tot = n_sis + n_pc
     length(wsp.col_unit_buf) < n_pc && resize!(wsp.col_unit_buf, n_pc)
@@ -1275,7 +1282,7 @@ end
 """
     markowitz_pivot!(M::DualSparseMatrix{T}; config = ReductionConfig(), workspace = nothing, trace = nothing, stats = nothing)::Bool where T
 
-Perform one pivot step, with the settings of `config` (search parameters, parallelism, `release_empty_vectors`). Search and application may be parallel; the result is bit-identical for any number of workers. `workspace`: to provide in order to avoid recreating it at each call (done by `reduce_to_core!`); with `stats`, the times are accumulated in it (and converted into `stats` by `reduce_to_core!`), the counters directly in `stats`. `trace`: trajectory fingerprint.
+Performs one pivot step, with the settings of `config` (parameters of the search, parallelism, `release_empty_vectors`), and returns `false` if no pivot is left, `true` otherwise. The search and the application may be parallel, and the result is identical, bit for bit, for any number of workers. The workspace `workspace` can be given, to avoid creating it at each call (as `reduce_to_core!` does); with `stats`, the times are accumulated in the workspace (and converted into `stats` by `reduce_to_core!`), and the counters directly in `stats`. The argument `trace` receives the trajectory fingerprint.
 """
 function markowitz_pivot!(
     M::DualSparseMatrix{T};
@@ -1296,8 +1303,8 @@ function markowitz_pivot!(
     if p_r == -1; return false; end
     trace === nothing || _trace_pivot!(trace, p_r, p_c)
 
-    # --- Phase 0: capture the sister rows and the pivot value, and estimate the work.
-    # work = Σ_sisters (row length) + Σ_columns (column length) + 2·n_sis·n_pc.
+    # --- Phase 0: capture the sister rows and the pivot value, and estimate the work
+    # work = Σ_sisters (row length) + Σ_columns (column length) + 2·n_sis·n_pc
     empty!(M._sister_rows_buf); empty!(M._sister_vals_buf)
     src_sister_rows::Vector{Int} = M.col_rows[p_c]
     src_sister_vals::Vector{T} = M.col_vals[p_c]
@@ -1329,14 +1336,14 @@ function markowitz_pivot!(
     n_pc::Int = length(M._p_row_cols_buf)
     work += 2 * n_sis * n_pc
 
-    # --- Phase 1: factor for each sister row (±sister_val, never a division).
+    # --- Phase 1: factor for each sister row (±sister_val, never a division)
     resize!(M._factors_buf, n_sis)
     @inbounds for i ∈ 1:n_sis
         M._factors_buf[i] = val_pivot == one(T) ? M._sister_vals_buf[i] :
                              _checked_negate(M._sister_vals_buf[i])
     end
 
-    # --- Phases 2/3: application.
+    # --- Phases 2 and 3: application
     t1::UInt64 = timing ? time_ns() : UInt64(0)
     if nw > 1 && work >= config.apply_min_work
         _apply_pivot_parallel!(M, wsp, p_r, p_c, n_sis, n_pc, nw, config.apply_chunk_max, release)
@@ -1351,7 +1358,7 @@ function markowitz_pivot!(
         stats === nothing || (wsp.apply_ns += dt; stats.markowitz_pivots += 1)
     end
 
-    # --- Cleanup.
+    # --- Cleanup
     # Pivot row and column: replace them by fresh empty vectors instead of `empty!`, which would keep all the allocated capacity (ZT2w4m5 d₄: 21 GiB of capacity for 2.9 GiB of content, 43 s of GC). No alias exists after Phase 0 (the pivot buffers are copies).
     M.row_cols[p_r] = Int[]; M.row_vals[p_r] = T[]
     M.col_rows[p_c] = Int[]; M.col_vals[p_c] = T[]
@@ -1362,9 +1369,9 @@ function markowitz_pivot!(
     return true
 end
 
-#######################################################################
-### Core extraction (Hecke SMat), reduction and top-level functions ###
-#######################################################################
+# --------------------------------- #
+# Reduction and elementary divisors #
+# --------------------------------- #
 
 function extract_core_smat(M::DualSparseMatrix)
     active_rows = [r for r ∈ 1:M.num_rows if !isempty(M.row_cols[r])]
@@ -1404,7 +1411,7 @@ end
 """
     reduce_to_core!(M::DualSparseMatrix{T}; config = ReductionConfig(), trace = nothing, stats = nothing, probe = nothing)::Int where T
 
-Structured elimination + ±1 Markowitz loop, with the settings of `config`; returns the number of unit pivots. An `OverflowError` (including one coming from a parallel task) becomes a [`CoefficientOverflowError`](@ref) naming `T`; `M` is then inconsistent and must not be used any more (the widening restarts from the input). `stats` receives the counters, the times (in seconds), `unit_pivots` and the number of workers of this reduction; `trace`, the trajectory fingerprint; `probe`, a function of no argument, is called after each Markowitz pivot (diagnostics).
+Runs the structured elimination and the Markowitz loop on the pivots ±1, with the settings of `config`, and returns the number of unit pivots. An `OverflowError` (including one coming from a parallel task) becomes a [`CoefficientOverflowError`](@ref) naming `T`; `M` is then inconsistent and must not be used any more (the widening restarts from the input). `stats` receives the counters, the times (in seconds), `unit_pivots` and the number of workers of this reduction; `trace`, the trajectory fingerprint; `probe`, a function of no argument, is called after each Markowitz pivot (diagnostics).
 """
 function reduce_to_core!(
     M::DualSparseMatrix{T};
@@ -1445,7 +1452,9 @@ function reduce_to_core!(
 end
 
 """
-    _core_dims(M) -> (active rows, active columns, non-zero entries)
+    _core_dims(M) -> (active rows, active columns, nonzero entries)
+
+Returns the numbers of active rows, of active columns and of nonzero entries of `M`.
 """
 function _core_dims(M::DualSparseMatrix)
     nr = 0; nnz = 0
@@ -1463,7 +1472,7 @@ end
 """
     _reduce_and_divisors!(M::DualSparseMatrix; config = ReductionConfig(), trace = nothing, stats = nothing, probe = nothing, verbose = false)
 
-Reduction (structured elimination + ±1 pivots), then elementary divisors of the core by Hecke, in the format given by `config.core_format`: `:sparse` (`SMat`), `:dense` (Flint `ZZMatrix`), `:auto` (dense if the density of the core is at least `config.dense_min_density` and `8 × rows × columns ≤ config.dense_max_bytes`, sparse otherwise). The result is the same in all cases. `stats` also receives the size, format and time of the core; `verbose = true` prints the size and format of the core.
+Returns the elementary divisors of `M`, computed by the reduction (structured elimination and pivots ±1), then by Hecke on the core, in the format given by `config.core_format`: `:sparse` (`SMat`), `:dense` (Flint `ZZMatrix`), `:auto` (dense if the density of the core is at least `config.dense_min_density` and `8 × rows × columns ≤ config.dense_max_bytes`, sparse otherwise). The result is the same in all cases. `stats` also receives the size, format and time of the core; `verbose = true` prints the size and format of the core.
 """
 function _reduce_and_divisors!(
     M::DualSparseMatrix;
@@ -1501,14 +1510,14 @@ function _reduce_and_divisors!(
     return sort!(divs_final)
 end
 
-# The same from the rows, with the coefficients in value_type.
+# Returns the elementary divisors of the matrix given by its rows, with the coefficients in value_type
 function _reduce_and_divisors(rows_data::RowsData{<:Integer}, m::Int, n::Int;
                               value_type::Type = Int32, kwargs...)
     M = DualSparseMatrix(rows_data, m, n; value_type)
     return _reduce_and_divisors!(M; kwargs...)
 end
 
-# A failed attempt of the widening, recorded in stats.
+# Records in stats a failed attempt of the widening
 _record_failure!(::Nothing, T, e, seconds) = nothing
 function _record_failure!(stats::ReductionStats, T, e::CoefficientOverflowError, seconds::Float64)
     push!(stats.failed_attempts, (value_type = T, unit_pivots = e.unit_pivots, seconds = seconds))
@@ -1527,7 +1536,7 @@ end
         probe = nothing,
         verbose = false)
 
-`_reduce_and_divisors` with each type of `value_types` in turn, from the input, until one does not overflow (the widening of v0.1.1). The trace and the counters of `stats` are reset at the start of each attempt, so that they describe the attempt that succeeds (the choice of the pivots does not depend on the type: the trajectory is that of a direct computation with the type retained); `stats` also receives that type and the failed attempts, the last one included when its overflow is rethrown. The retry happens outside the `catch` block, so that nothing of a failed attempt stays reachable.
+Returns the result of `_reduce_and_divisors` for the first type of `value_types` that does not overflow, the types being tried in turn, from the input (the widening of v0.1.1). The trace and the counters of `stats` are reset at the start of each attempt, so that they describe the attempt that succeeds (the choice of the pivots does not depend on the type: the trajectory is that of a direct computation with the type retained); `stats` also receives that type and the failed attempts, the last one included when its overflow is rethrown. The retry happens outside the `catch` block, so that nothing of a failed attempt stays reachable.
 """
 function _reduce_and_divisors_widening(
     rows_data::RowsData{<:Integer},
@@ -1569,13 +1578,14 @@ function _reduce_and_divisors_widening(
     end
 end
 
-#############################
-### Dense core extraction ###
-#############################
+# ---------------------------- #
+# Dense extraction of the core #
+# ---------------------------- #
 
 # Motivation (ZT2w4m5 d₄): core 9351×25417, nnz = 130 M; extraction to a Hecke `SMat` took 422 s (as long as the whole reduction), i.e. ~3.2 µs/entry versus ~0.25 µs/entry on G₃₇ d₅ (nnz = 2.7 M). Probable cause (not proven): GC pressure (one `ZZRingElem` and one intermediate tuple allocated per entry, pointer vectors to traverse). The dense extraction below avoids these costs; it does not change the result of the reduction.
 
-# A core coefficient for Flint: an Int when it fits a machine word (no allocation; for a ZZRingElem, Hecke.ZZ(::Int) avoids the BigInt that Hecke.ZZ(::Int32) goes through), a ZZRingElem otherwise. Int(v) on an Int128 beyond Int64 was the InexactError of v0.1.0.
+# Returns a coefficient of the core for Flint: an Int when it fits a machine word (no allocation; for a ZZRingElem, Hecke.ZZ(::Int) avoids the BigInt that Hecke.ZZ(::Int32) goes through), a ZZRingElem otherwise
+# Int(v) on an Int128 beyond Int64 was the InexactError of v0.1.0
 @inline _to_zz(v::Union{Int8, Int16, Int32, Int64}) = Int(v)
 @inline _to_zz(v::Int128) = typemin(Int) <= v <= typemax(Int) ? Int(v) : Hecke.ZZ(v)
 @inline _to_zz(v::Integer) = Hecke.ZZ(v)
@@ -1593,7 +1603,7 @@ end
 """
     extract_core_dense(M) -> ZZMatrix
 
-Extract the core (active rows × active columns, same numbering) as a dense Flint matrix: a single C allocation, no per-entry `ZZRingElem` object on the Julia GC side. Memory cost: 8 bytes × rows × columns (ZT2w4m5 d₄: 9351×25417 ≈ 1.9 GiB if the entries fit in a machine word).
+Returns the core (active rows × active columns, in the same order) as a dense Flint matrix, built with a single C allocation and no `ZZRingElem` object per entry on the side of the garbage collector of Julia. The memory cost is 8 bytes × rows × columns (ZT2w4m5 d₄: 9351 × 25417 ≈ 1.9 GiB if the entries fit in a machine word).
 """
 function extract_core_dense(M::DualSparseMatrix)
     active_rows, active_cols, col_inverse = _core_index_maps(M)
@@ -1610,4 +1620,3 @@ function extract_core_dense(M::DualSparseMatrix)
     end
     return A
 end
-

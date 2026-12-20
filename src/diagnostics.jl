@@ -1,9 +1,14 @@
-# diagnostics.jl — consistency checks and search-cost diagnostics (not part of the production path).
+###############
+# Diagnostics #
+###############
 
-####################################
-### Structure consistency checks ###
-####################################
+# Consistency checks and diagnostics of the cost of the pivot search, not part of the production path
 
+# ----------------------------------- #
+# Consistency checks of the structure #
+# ----------------------------------- #
+
+# Tests whether the index of the unit values of M is consistent with its columns, and prints the faults found
 function check_unit_index_consistency(M::DualSparseMatrix)::Bool
     ui = M.unit_index
     ok = true
@@ -22,6 +27,7 @@ function check_unit_index_consistency(M::DualSparseMatrix)::Bool
     return ok
 end
 
+# Tests whether the buckets db are consistent with the degrees, and prints the faults found, prefixed by name
 function _check_buckets(db::DegreeBuckets, degrees::Vector{Int}, tracked::Vector{Bool}, name::String)::Bool
     ok = true
     for i ∈ eachindex(degrees)
@@ -47,7 +53,7 @@ function _check_buckets(db::DegreeBuckets, degrees::Vector{Int}, tracked::Vector
     return ok
 end
 
-# Invariant of the cursor `low`.
+# Tests whether the invariant of the cursor low holds for the buckets db, and prints the faults found, prefixed by name
 function _check_low(db::DegreeBuckets, name::String)::Bool
     ok = 2 <= db.low <= db.max_deg + 1
     ok || println("[$name] low = $(db.low) outside 2:$(db.max_deg + 1)")
@@ -60,6 +66,7 @@ function _check_low(db::DegreeBuckets, name::String)::Bool
     return ok
 end
 
+# Tests whether the rows, the columns, the buckets and the unit index of M are consistent, and prints the faults found
 function check_structure_consistency(M::DualSparseMatrix)::Bool
     ok = true
     nnz_rows = 0; nnz_cols = 0
@@ -104,9 +111,9 @@ function check_structure_consistency(M::DualSparseMatrix)::Bool
     return ok
 end
 
-####################################
-### Pivot search cost diagnostic ###
-####################################
+# ------------------------------------------ #
+# Diagnostic of the cost of the pivot search #
+# ------------------------------------------ #
 
 # `diagnostic_pivot_search` reproduces exactly the search (not the fill-in) of `markowitz_pivot!`, without any mutation of `M`. `diagnose_pivot_search_cost` calls it just before the actual pivot step at each iteration: since `M` is unchanged between the two calls, both searches find the same pivot, so the mathematical result and the pivoting trajectory are exactly those of a normal run with these settings; only the search is done twice (diagnostic cost ≈ 2× the search cost alone, not 2× the total cost). The returned NamedTuples record `n_scanned` and respect `max_buckets_scanned`.
 
@@ -206,7 +213,7 @@ end
         config::ReductionConfig = ReductionConfig()
         ) where T
 
-Run the complete reduction (structured elimination + Markowitz), doubling the pivot search at each iteration with `diagnostic_pivot_search` (read-only) to collect, for each Markowitz pivot actually applied, its final score, `n_scanned`, `n_buckets_scanned`, and whether the search stopped by early break or by exhaustion (bucket or cap). Mutates `M`: pass a copy (`deepcopy(M)`) to keep the original.
+Runs the complete reduction (structured elimination and Markowitz loop), doubling the pivot search at each iteration with `diagnostic_pivot_search` (read-only) to collect, for each Markowitz pivot actually applied, its final score, `n_scanned`, `n_buckets_scanned`, and whether the search stopped by early break or by exhaustion (bucket or cap). Mutates `M`: pass a copy (`deepcopy(M)`) to keep the original.
 
 Returns a `Vector{<:NamedTuple}`, to be summarised with `summarize_pivot_search_diag`.
 """
@@ -235,7 +242,7 @@ end
         n_bins::Int = 8
         )
 
-Summary of the results of `diagnose_pivot_search_cost`, including the statistics of `n_buckets_scanned` (in addition to `n_scanned` / `score`) — the data directly relevant to judge the effect of `max_buckets_scanned`. Prints global statistics, a Pareto-style concentration curve, a histogram by cost range, and the top-K most expensive pivots.
+Prints a summary of the results of `diagnose_pivot_search_cost`, including the statistics of `n_buckets_scanned` (in addition to `n_scanned` and `score`), the data directly relevant to judge the effect of `max_buckets_scanned`: global statistics, a concentration curve in the manner of Pareto, a histogram by range of cost, and the `top_k` most expensive pivots.
 """
 function summarize_pivot_search_diag(
     diag::Vector{<:NamedTuple};
@@ -304,10 +311,10 @@ end
 """
     sweep_search_params(M::DualSparseMatrix, configs::Vector{Tuple{Int,Int}})
 
-Sweep several combinations `(acceptable_score_threshold, max_buckets_scanned)` (`configs` is a `Vector{Tuple{Int,Int}}`) on a copy of `M` for each configuration. No `@btime`/`@benchmark` here. For each configuration, records:
-  - the search cost (`total_scanned` / `total_buckets_scanned`);
-  - the size of the final residual core (`core_nrows` / `core_ncols` / `core_nnz`);
-  - the final divisors, to check that results agree between configurations.
+Runs the reduction of a copy of `M` for each combination `(acceptable_score_threshold, max_buckets_scanned)` of `configs` (a `Vector{Tuple{Int,Int}}`), without `@btime` or `@benchmark`, and records, for each configuration, the following data:
+- the cost of the search (`total_scanned` and `total_buckets_scanned`);
+- the size of the final residual core (`core_nrows`, `core_ncols` and `core_nnz`);
+- the final divisors, to check that the results agree between configurations.
 
 Each configuration runs the diagnostic loop and the reduction inline (a single reduction per configuration) and reuses the same matrix `M_diag` to extract the core: the cost per configuration is about 2× that of the search alone.
 """
